@@ -1,0 +1,124 @@
+version: '3.8'
+
+services:
+  # MySQL (остается один экземпляр)
+  mysql:
+    image: mysql:8.0
+    container_name: cloud-notes-mysql-lb
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: rootpassword
+      MYSQL_DATABASE: notes_db
+      MYSQL_USER: notes_user
+      MYSQL_PASSWORD: notes_password
+    ports:
+      - "3307:3306"  # Измените порт, чтобы не конфликтовал с основной БД
+    volumes:
+      - mysql_data_lb:/var/lib/mysql
+      - ./mysql/init.sql:/docker-entrypoint-initdb.d/init.sql
+    networks:
+      - notes-network-lb
+    command: 
+      - --default-authentication-plugin=mysql_native_password
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+
+  # Backend instance 1
+  backend1:
+    build: ./backend
+    container_name: cloud-notes-backend-1
+    restart: unless-stopped
+    environment:
+      - FLASK_ENV=production
+      - DB_HOST=mysql
+      - DB_PORT=3306
+      - DB_NAME=notes_db
+      - DB_USER=root
+      - DB_PASSWORD=rootpassword
+      - YC_BUCKET_NAME=${YC_BUCKET_NAME:-cloud-notes-attachments}
+      - YC_ACCESS_KEY=${YC_ACCESS_KEY}
+      - YC_SECRET_KEY=${YC_SECRET_KEY}
+      - YC_REGION=${YC_REGION:-ru-central1}
+      - INSTANCE_NUMBER=1  # Для идентификации инстанса
+    depends_on:
+      - mysql
+    networks:
+      - notes-network-lb
+    command: >
+      sh -c "python -c 'import time; time.sleep(10)' &&
+             python app.py"
+
+  # Backend instance 2
+  backend2:
+    build: ./backend
+    container_name: cloud-notes-backend-2
+    restart: unless-stopped
+    environment:
+      - FLASK_ENV=production
+      - DB_HOST=mysql
+      - DB_PORT=3306
+      - DB_NAME=notes_db
+      - DB_USER=root
+      - DB_PASSWORD=rootpassword
+      - YC_BUCKET_NAME=${YC_BUCKET_NAME:-cloud-notes-attachments}
+      - YC_ACCESS_KEY=${YC_ACCESS_KEY}
+      - YC_SECRET_KEY=${YC_SECRET_KEY}
+      - YC_REGION=${YC_REGION:-ru-central1}
+      - INSTANCE_NUMBER=2
+    depends_on:
+      - mysql
+    networks:
+      - notes-network-lb
+    command: >
+      sh -c "python -c 'import time; time.sleep(10)' &&
+             python app.py"
+
+  # Backend instance 3
+  backend3:
+    build: ./backend
+    container_name: cloud-notes-backend-3
+    restart: unless-stopped
+    environment:
+      - FLASK_ENV=production
+      - DB_HOST=mysql
+      - DB_PORT=3306
+      - DB_NAME=notes_db
+      - DB_USER=root
+      - DB_PASSWORD=rootpassword
+      - YC_BUCKET_NAME=${YC_BUCKET_NAME:-cloud-notes-attachments}
+      - YC_ACCESS_KEY=${YC_ACCESS_KEY}
+      - YC_SECRET_KEY=${YC_SECRET_KEY}
+      - YC_REGION=${YC_REGION:-ru-central1}
+      - INSTANCE_NUMBER=3
+    depends_on:
+      - mysql
+    networks:
+      - notes-network-lb
+    command: >
+      sh -c "python -c 'import time; time.sleep(10)' &&
+             python app.py"
+
+  # Nginx Load Balancer
+  nginx-load-balancer:
+    image: nginx:alpine
+    container_name: cloud-notes-nginx-lb
+    restart: unless-stopped
+    ports:
+      - "8080:80"  # Используем порт 8080 для тестирования
+    volumes:
+      - ./nginx/load-balancer.conf:/etc/nginx/nginx.conf
+      - ./frontend:/usr/share/nginx/html
+    depends_on:
+      - backend1
+      - backend2
+      - backend3
+    networks:
+      - notes-network-lb
+
+volumes:
+  mysql_data_lb:
+    driver: local
+
+networks:
+  notes-network-lb:
+    driver: bridge
